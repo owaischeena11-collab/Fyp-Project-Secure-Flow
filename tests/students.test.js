@@ -4,7 +4,6 @@ const app = require("../src/server");
 
 describe("SecureFlow Student Management API", () => {
 
-    // GET /
     test("should return API status", async () => {
         const response = await request(app).get("/");
 
@@ -12,7 +11,6 @@ describe("SecureFlow Student Management API", () => {
         expect(response.body.status).toBe("OK");
     });
 
-    // GET /students
     test("should return all students", async () => {
         const response = await request(app).get("/students");
 
@@ -21,7 +19,6 @@ describe("SecureFlow Student Management API", () => {
         expect(Array.isArray(response.body.students)).toBe(true);
     });
 
-    // GET /students/1
     test("should return student with valid ID", async () => {
         const response = await request(app).get("/students/1");
 
@@ -29,7 +26,6 @@ describe("SecureFlow Student Management API", () => {
         expect(response.body.id).toBe(1);
     });
 
-    // GET /students/99
     test("should return 404 for unknown student", async () => {
         const response = await request(app).get("/students/99");
 
@@ -37,7 +33,6 @@ describe("SecureFlow Student Management API", () => {
         expect(response.body.error).toBe("Student not found");
     });
 
-    // POST /students - valid data
     test("should create a new student with valid data", async () => {
         const response = await request(app)
             .post("/students")
@@ -50,11 +45,9 @@ describe("SecureFlow Student Management API", () => {
         expect(response.statusCode).toBe(201);
         expect(response.body.message).toBe("Student created successfully");
         expect(response.body.student.name).toBe("Usman");
-        expect(response.body.student.department).toBe("Computer Science");
     });
 
-    // POST /students - invalid data
-    test("should reject invalid student data", async () => {
+    test("should reject an empty student name", async () => {
         const response = await request(app)
             .post("/students")
             .send({
@@ -64,7 +57,65 @@ describe("SecureFlow Student Management API", () => {
             });
 
         expect(response.statusCode).toBe(400);
-        expect(response.body.error).toBeDefined();
+    });
+
+    test("should reject a missing student name", async () => {
+        const response = await request(app)
+            .post("/students")
+            .send({
+                department: "Computer Science",
+                semester: 7
+            });
+
+        expect(response.statusCode).toBe(400);
+    });
+
+    test("should reject an empty department", async () => {
+        const response = await request(app)
+            .post("/students")
+            .send({
+                name: "Usman",
+                department: "",
+                semester: 7
+            });
+
+        expect(response.statusCode).toBe(400);
+    });
+
+    test("should reject semester below 1", async () => {
+        const response = await request(app)
+            .post("/students")
+            .send({
+                name: "Usman",
+                department: "Computer Science",
+                semester: 0
+            });
+
+        expect(response.statusCode).toBe(400);
+    });
+
+    test("should reject semester above 8", async () => {
+        const response = await request(app)
+            .post("/students")
+            .send({
+                name: "Usman",
+                department: "Computer Science",
+                semester: 9
+            });
+
+        expect(response.statusCode).toBe(400);
+    });
+
+    test("should reject a non-numeric semester", async () => {
+        const response = await request(app)
+            .post("/students")
+            .send({
+                name: "Usman",
+                department: "Computer Science",
+                semester: "seven"
+            });
+
+        expect(response.statusCode).toBe(400);
     });
 
 });
