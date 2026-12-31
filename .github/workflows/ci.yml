@@ -58,19 +58,19 @@ jobs:
         run: semgrep scan --config p/default --sarif --output semgrep.sarif .
 
       - name: Upload Semgrep SARIF to GitHub
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: semgrep.sarif
           category: Semgrep
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v3
+        uses: github/codeql-action/init@v4
         with:
           languages: javascript-typescript
           build-mode: none
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@v3
+        uses: github/codeql-action/analyze@v4
 
   osv-scan:
     name: OSV-Scanner SCA
@@ -101,7 +101,6 @@ jobs:
 
       - name: Build SecureFlow Docker Image
         run: docker build -t secureflow-api:${{ github.sha }} .
-
 
 
 
