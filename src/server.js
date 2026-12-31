@@ -5,8 +5,7 @@ const app = express();
 
 app.use(express.json());
 
-// Sample student database
-const students = [
+let students = [
     {
         id: 1,
         name: "Owais",
@@ -27,7 +26,7 @@ const students = [
     }
 ];
 
-// Route 1: API Status
+// API status
 app.get("/", (req, res) => {
     res.status(200).json({
         message: "SecureFlow Student Management API is running",
@@ -35,7 +34,7 @@ app.get("/", (req, res) => {
     });
 });
 
-// Route 2: Get All Students
+// Get all students
 app.get("/students", (req, res) => {
     res.status(200).json({
         count: students.length,
@@ -43,14 +42,11 @@ app.get("/students", (req, res) => {
     });
 });
 
-// Route 3: Get Student By ID
+// Get student by ID
 app.get("/students/:id", (req, res) => {
-
     const id = Number(req.params.id);
 
-    const student = students.find(
-        (student) => student.id === id
-    );
+    const student = students.find(s => s.id === id);
 
     if (!student) {
         return res.status(404).json({
@@ -61,7 +57,42 @@ app.get("/students/:id", (req, res) => {
     res.status(200).json(student);
 });
 
-// Server configuration
+// Create a new student
+app.post("/students", (req, res) => {
+    const { name, department, semester } = req.body;
+
+    // Validate required fields
+    if (
+        typeof name !== "string" ||
+        name.trim() === "" ||
+        typeof department !== "string" ||
+        department.trim() === "" ||
+        !Number.isInteger(semester) ||
+        semester < 1 ||
+        semester > 8
+    ) {
+        return res.status(400).json({
+            error: "Invalid student data. Provide a valid name, department and semester (1-8)."
+        });
+    }
+
+    const newStudent = {
+        id: students.length > 0
+            ? Math.max(...students.map(s => s.id)) + 1
+            : 1,
+        name: name.trim(),
+        department: department.trim(),
+        semester: semester
+    };
+
+    students.push(newStudent);
+
+    res.status(201).json({
+        message: "Student created successfully",
+        student: newStudent
+    });
+});
+
 const PORT = process.env.PORT || 3000;
 
 if (require.main === module) {
@@ -70,5 +101,5 @@ if (require.main === module) {
     });
 }
 
-// Export app for automated testing
 module.exports = app;
+
