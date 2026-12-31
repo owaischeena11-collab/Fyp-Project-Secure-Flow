@@ -40,6 +40,9 @@ jobs:
       - name: Check JavaScript Syntax
         run: npm run check
 
+      - name: Run ESLint
+        run: npm run lint
+
       - name: Run Automated Tests
         run: npm test
 
@@ -77,5 +80,6 @@ jobs:
         ./
       upload-sarif: true
       fail-on-vuln: false
+
 
 
