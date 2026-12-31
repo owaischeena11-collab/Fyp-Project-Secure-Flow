@@ -1,0 +1,28 @@
+
+{
+  "name": "secure-flow",
+  "version": "1.0.0",
+  "description": "SecureFlow - Multi-Layered Security Gate Framework for CI/CD Pipelines",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "jest --runInBand",
+    "test:watch": "jest --watch",
+    "check": "node --check src/server.js"
+  },
+  "keywords": [
+    "secureflow",
+    "cybersecurity",
+    "ci-cd",
+    "devops"
+  ],
+  "author": "Owais",
+  "license": "ISC",
+  "dependencies": {
+    "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "jest": "^29.7.0",
+    "supertest": "^7.0.0"
+  }
+}
