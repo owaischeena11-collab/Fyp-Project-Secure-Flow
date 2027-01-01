@@ -1,4 +1,3 @@
-
 name: SecureFlow CI Pipeline
 
 on:
@@ -15,6 +14,8 @@ permissions:
   security-events: write
 
 jobs:
+
+  # JOB 1: BUILD, TEST AND SECURITY ANALYSIS
   build-and-test:
     name: Build and Test Application
     runs-on: ubuntu-latest
@@ -43,29 +44,34 @@ jobs:
       - name: Run ESLint
         run: npm run lint
 
-      - name: Run Automated Tests with Coverage
-        run: npm run test:coverage
+      - name: Run Automated Tests
+        run: npm test -- --coverage
 
       - name: Upload Test Coverage Report
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: secureflow-test-coverage
+          name: test-coverage-report
           path: coverage/
           retention-days: 30
 
       - name: Gitleaks Secret Detection
         uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install Semgrep
-        run: python -m pip install semgrep
+        run: |
+          python -m pip install semgrep
 
-      - name: Run Semgrep and Generate SARIF
-        run: semgrep scan --config p/default --sarif --output semgrep.sarif .
+      - name: Semgrep SAST Scan
+        run: |
+          semgrep scan \
+            --config p/default \
+            --sarif \
+            --output semgrep.sarif \
+            .
 
-      - name: Upload Semgrep SARIF to GitHub
+      - name: Upload Semgrep SARIF Report
+        if: always()
         uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: semgrep.sarif
@@ -80,22 +86,98 @@ jobs:
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4
 
+  # JOB 2: OSV SOFTWARE COMPOSITION ANALYSIS
   osv-scan:
     name: OSV-Scanner SCA
+    runs-on: ubuntu-latest
+
     permissions:
       contents: read
       actions: read
       security-events: write
 
-    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@v2.8.1
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
 
-    with:
-      scan-args: |-
-        --recursive
-        ./
-      upload-sarif: true
-      fail-on-vuln: false
+      - name: Generate OSV CycloneDX Report
+        run: |
+          set +e
 
+          docker run --rm \
+            -v "$PWD:/src" \
+            -w /src \
+            ghcr.io/google/osv-scanner:v2.8.1 \
+            scan source --recursive \
+            --format cyclonedx-1 \
+            --output-file /src/osv-results.cdx.json .
+
+          SCAN_EXIT=$?
+          set -e
+
+          if [ "$SCAN_EXIT" -gt 1 ]; then
+            echo "OSV-Scanner execution failed."
+            exit "$SCAN_EXIT"
+          fi
+
+          if [ ! -s osv-results.cdx.json ]; then
+            echo "ERROR: CycloneDX report was not generated."
+            exit 1
+          fi
+
+          echo "CycloneDX report generated successfully."
+
+      - name: Generate OSV SARIF Report
+        run: |
+          set +e
+
+          docker run --rm \
+            -v "$PWD:/src" \
+            -w /src \
+            ghcr.io/google/osv-scanner:v2.8.1 \
+            scan source --recursive \
+            --format sarif \
+            --output-file /src/osv-results.sarif .
+
+          SCAN_EXIT=$?
+          set -e
+
+          if [ "$SCAN_EXIT" -gt 1 ]; then
+            echo "OSV SARIF scan failed."
+            exit "$SCAN_EXIT"
+          fi
+
+          if [ ! -s osv-results.sarif ]; then
+            echo "ERROR: SARIF report was not generated."
+            exit 1
+          fi
+
+          echo "SARIF report generated successfully."
+
+      - name: Upload OSV SARIF to GitHub
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: osv-results.sarif
+          category: OSV-Scanner
+
+      - name: Upload OSV CycloneDX Report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: osv-scanner-cyclonedx-report
+          path: osv-results.cdx.json
+          retention-days: 30
+
+      - name: Enforce Critical Vulnerability Policy
+        run: |
+          if jq -e '[.vulnerabilities[]?.ratings[]?.severity | ascii_downcase] | index("critical") != null' osv-results.cdx.json > /dev/null; then
+            echo "BLOCKED: Critical dependency vulnerability detected."
+            exit 1
+          else
+            echo "PASS: No Critical dependency vulnerabilities detected."
+          fi
+
+  # JOB 3: DOCKER BUILD AND SECURITY VERIFICATION
   docker-build:
     name: Build and Verify Docker Container
     runs-on: ubuntu-latest
@@ -107,25 +189,26 @@ jobs:
       - name: Checkout Source Code
         uses: actions/checkout@v4
 
-      - name: Build SecureFlow Docker Image
-        run: docker build -t secureflow-api:1.0 .
+      - name: Build Docker Image
+        run: |
+          docker build -t secureflow-api:1.0 .
 
-      - name: Run Hardened Docker Container
+      - name: Run Docker Container
         run: |
           docker run -d \
             --name secureflow-api \
             --read-only \
-            --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+            --tmpfs /tmp \
             -p 3000:3000 \
             secureflow-api:1.0
 
-      - name: Verify Non-Root User
+      - name: Verify Non-Root Container User
         run: |
-          USER_NAME=$(docker inspect secureflow-api --format '{{.Config.User}}')
+          USER_NAME=$(docker exec secureflow-api whoami)
           echo "Container user: $USER_NAME"
           test "$USER_NAME" = "node"
 
-      - name: Verify Read-Only Root Filesystem
+      - name: Verify Read-Only Filesystem
         run: |
           READ_ONLY=$(docker inspect secureflow-api --format '{{.HostConfig.ReadonlyRootfs}}')
           echo "Read-only filesystem: $READ_ONLY"
@@ -134,29 +217,34 @@ jobs:
       - name: Verify API Availability
         run: |
           for i in {1..10}; do
-            if curl --fail http://localhost:3000/students; then
+            if curl -fsS http://localhost:3000/students; then
+              echo "API is responding successfully."
               exit 0
             fi
+
+            echo "Waiting for API..."
             sleep 2
           done
 
-          echo "API failed to start"
+          echo "ERROR: API failed to start."
           docker logs secureflow-api
           exit 1
 
       - name: Verify Filesystem Write Restriction
         run: |
           if OUTPUT=$(docker exec secureflow-api touch /app/test-write 2>&1); then
-            echo "ERROR: Container filesystem allows writing"
+            echo "ERROR: Container filesystem allows writing."
             exit 1
           elif echo "$OUTPUT" | grep -qi "read-only file system"; then
-            echo "SUCCESS: Container filesystem is read-only"
+            echo "SUCCESS: Container filesystem is read-only."
           else
-            echo "ERROR: Unexpected filesystem error"
+            echo "ERROR: Unexpected filesystem error."
             echo "$OUTPUT"
             exit 1
           fi
 
       - name: Cleanup Docker Container
         if: always()
-        run: docker rm -f secureflow-api || true
+        run: |
+          docker stop secureflow-api || true
+          docker rm secureflow-api || true
